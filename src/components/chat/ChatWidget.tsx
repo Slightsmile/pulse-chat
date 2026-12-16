@@ -18,21 +18,29 @@ export default function ChatWidget() {
   const botIsStreaming = isSending && lastMessage?.role === 'bot';
   const showTypingIndicator = isSending && !botIsStreaming;
 
-  // Auto-scroll to the latest message / typing indicator.
+  // Auto-scroll to the latest message / typing indicator. Instant (not smooth) so rapid
+  // streaming token updates cannot outrun the animation.
   useEffect(() => {
     const log = logRef.current;
     if (!log) {
       return;
     }
-    const prefersReducedMotion =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (typeof log.scrollTo === 'function') {
-      log.scrollTo({ top: log.scrollHeight, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
-    } else {
-      log.scrollTop = log.scrollHeight;
-    }
+    log.scrollTop = log.scrollHeight;
   }, [messages, isSending]);
+
+  // Re-pin to the bottom when the log box itself resizes (viewport / orientation change),
+  // because reflow makes the messages taller without changing `messages`.
+  useEffect(() => {
+    const log = logRef.current;
+    if (!log || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      log.scrollTop = log.scrollHeight;
+    });
+    observer.observe(log);
+    return () => observer.disconnect();
+  }, []);
 
   const handleSend = useCallback(
     (text: string): boolean => send(text, { stream: streamReplies }),
