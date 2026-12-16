@@ -116,6 +116,11 @@ function toApiError(error: AxiosError): ApiError {
   });
 }
 
+/** Used by non-Axios transports (the SSE stream uses fetch) so they share the same 401 handling. */
+export function triggerUnauthorizedHandling(): void {
+  notifyUnauthorized();
+}
+
 export const client: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
   timeout: 15_000,

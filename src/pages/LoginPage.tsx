@@ -13,7 +13,7 @@ interface FieldErrors {
 }
 
 export default function LoginPage() {
-  const { isAuthenticated, login } = useAuth();
+  const { isAuthenticated, login, sessionExpired } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const redirect = readLoginRedirectState(location.state);
@@ -23,6 +23,8 @@ export default function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const showExpiredNotice = redirect.reason === 'expired' || sessionExpired;
 
   if (isAuthenticated) {
     return <Navigate to={resolvePostLoginPath(redirect)} replace />;
@@ -80,7 +82,7 @@ export default function LoginPage() {
           Use your candidate account to reach your dashboard and chat history.
         </p>
 
-        {redirect.reason === 'expired' ? (
+        {showExpiredNotice ? (
           <p className={styles.notice} role="status">
             Session expired. Please log in again.
           </p>

@@ -14,6 +14,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // Lazy initializer: the persisted session is read synchronously on the very first render,
   // so ProtectedRoute never sees a transient "logged out" state on page refresh.
   const [session, setSession] = useState<StoredSession | null>(() => readStoredSession());
+  const [sessionExpired, setSessionExpired] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const locationRef = useRef(location);
@@ -30,17 +31,23 @@ export function AuthProvider({ children }: AuthProviderProps) {
     };
     writeStoredSession(nextSession);
     setSession(nextSession);
+    setSessionExpired(false);
   }, []);
 
   const logout = useCallback((): void => {
     clearStoredSession();
     setSession(null);
+    setSessionExpired(false);
   }, []);
 
   // Global 401 handler registered by the Axios response interceptor: purge the session and
   // send the user to /login while remembering where they were and why they got there.
   useEffect(() => {
     return setUnauthorizedHandler(({ hadToken }) => {
+      // Keep the reason in context as well as in router state: React Router v7 applies
+      // navigate() in a transition, so ProtectedRoute's urgent <Navigate> can overwrite the
+      // location state before the login screen renders. The context flag survives that race.
+      setSessionExpired(hadToken);
       setSession(null);
       const current = locationRef.current;
       if (current.pathname === '/login') {
@@ -62,10 +69,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       token: session?.token ?? null,
       username: session?.username ?? null,
       isAuthenticated: session !== null,
+      sessionExpired,
       login,
       logout,
     }),
-    [session, login, logout],
+    [session, sessionExpired, login, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

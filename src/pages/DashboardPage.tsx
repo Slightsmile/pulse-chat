@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import type { ActivityItem } from '../types/api.types';
 import { fetchDashboard } from '../api/dashboard.service';
 import EmptyState from '../components/common/EmptyState';
@@ -36,6 +37,9 @@ export default function DashboardPage() {
                 : 'Dashboard'}
             </h1>
           </div>
+          <Link to="/chat" className={styles.chatLink}>
+            Open chat
+          </Link>
         </header>
 
         {status === 'loading' ? (

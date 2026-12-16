@@ -1,0 +1,95 @@
+.row {
+  display: flex;
+}
+
+.userRow {
+  justify-content: flex-end;
+}
+
+.bubble {
+  display: grid;
+  gap: var(--space-1);
+  max-width: min(85%, 34rem);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  overflow-wrap: anywhere;
+}
+
+.botBubble {
+  border: 1px solid var(--color-border);
+  border-bottom-left-radius: var(--radius-sm);
+  background: var(--color-bot-bubble);
+  color: var(--color-bot-bubble-text);
+}
+
+.userBubble {
+  border-bottom-right-radius: var(--radius-sm);
+  background: var(--color-user-bubble);
+  color: var(--color-user-bubble-text);
+}
+
+.failedBubble {
+  border: 1px solid var(--color-danger);
+}
+
+.content {
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+  white-space: pre-wrap;
+}
+
+.meta {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  font-size: 0.6875rem;
+  opacity: 0.78;
+}
+
+.delivery {
+  font-style: italic;
+}
+
+.failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid rgb(255 255 255 / 0.35);
+  font-size: var(--text-xs);
+}
+
+.botBubble .failure {
+  border-top-color: var(--color-danger-border);
+  color: var(--color-danger);
+}
+
+.failureText {
+  flex: 1 1 10rem;
+  font-weight: var(--weight-medium);
+}
+
+.retryButton {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-danger);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.retryButton:hover:not(:disabled) {
+  background: var(--color-danger);
+  color: var(--color-text-inverse);
+}
+
+.retryButton:disabled {
+  opacity: 0.6;
+}
