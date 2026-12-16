@@ -1,14 +1,24 @@
+import { Route, Routes } from 'react-router-dom';
+import AppShell from './components/layout/AppShell';
+import ProtectedRoute from './components/layout/ProtectedRoute';
+import ChatPage from './pages/ChatPage';
+import DashboardPage from './pages/DashboardPage';
+import HomePage from './pages/HomePage';
+import LoginPage from './pages/LoginPage';
+import NotFoundPage from './pages/NotFoundPage';
+
 export default function App() {
   return (
-    <main className="shell">
-      <section className="card" aria-labelledby="app-title">
-        <p className="eyebrow">Phase 0 · Scaffold</p>
-        <h1 id="app-title">Pulse Chat</h1>
-        <p className="lede">
-          React + TypeScript front end for the Chat Mock API. The typed service layer, auth flow,
-          routes and chat widget arrive in the next phases.
-        </p>
-      </section>
-    </main>
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route element={<ProtectedRoute />}>
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/chat" element={<ChatPage />} />
+        </Route>
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
   );
 }
