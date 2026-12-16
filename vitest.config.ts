@@ -9,5 +9,8 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     passWithNoTests: true,
     restoreMocks: true,
+    env: {
+      VITE_API_BASE_URL: 'https://api.test.invalid',
+    },
   },
 });
