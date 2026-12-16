@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:pages": "tsc -b && vite build --base=/pulse-chat/ && node scripts/prepare-pages.mjs",
     "typecheck": "tsc -b",
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix",

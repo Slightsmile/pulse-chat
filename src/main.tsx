@@ -7,6 +7,10 @@ import './styles/variables.css';
 import './styles/reset.css';
 import './styles/global.css';
 
+// Vite sets BASE_URL to "/" normally and to "/pulse-chat/" when built with --base=/pulse-chat/
+// for GitHub Pages. React Router expects a basename without the trailing slash.
+const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
+
 const container = document.getElementById('root');
 
 if (!container) {
@@ -15,7 +19,7 @@ if (!container) {
 
 createRoot(container).render(
   <StrictMode>
-    <BrowserRouter>
+    <BrowserRouter basename={basename}>
       <AuthProvider>
         <App />
       </AuthProvider>
