@@ -1,3 +1,4 @@
+import { startTransition } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/useAuth';
 import styles from './Navbar.module.css';
@@ -15,8 +16,13 @@ export default function Navbar() {
   const navigate = useNavigate();
 
   function handleLogout(): void {
-    logout();
-    navigate('/', { replace: true });
+    // React Router v7 applies navigate() in a transition. Clearing the session and navigating
+    // must commit together, otherwise ProtectedRoute sees "logged out" while still on
+    // /dashboard and races to /login before the home navigation wins.
+    startTransition(() => {
+      logout();
+      navigate('/', { replace: true });
+    });
   }
 
   return (
