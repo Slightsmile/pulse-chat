@@ -236,13 +236,15 @@ Against the live Railway backend in a real browser (Chrome, Vite dev server):
   “The reply took too long. Please retry.” with **Retry**, and kept the user bubble usable.
   These fault checks complement the mocked regression tests; they do not claim a real backend
   stall occurred.
-- **Live Vercel build** (`https://pulsechat-arizona.vercel.app/`): `/`, `/login`, `/chat` and
-  `/dashboard` all return **200** and serve the app shell (verified with `curl` and in a browser).
+- **Live Vercel build** (`https://pulsechat-arizona.vercel.app/`): verified against the real API in
+  a browser after the deploy — home page content from `/api/public/home`; `/chat` deep link
+  returned 200, redirected to login, then returned to `/chat` after signing in with history
+  hydrated; a real send showed the typing indicator and a bot reply; `/dashboard` rendered user,
+  stats and recent activity; logout returned to the public home with `pulse-chat.auth` removed.
+  `/`, `/login`, `/chat` and `/dashboard` all return **200** (Vercel rewrites, not a 404 fallback).
   A first deployment went out without `VITE_API_BASE_URL`, which made the bundle throw at import
   and render a blank page; the URL now lives in the committed `.env.production` so a repo build
-  cannot miss it. The full interactive flows — login, dashboard, chat, retry and the 401 redirect —
-  were exercised against the real API on the identical local build and via the automated suite;
-  re-run them on the Vercel URL after any deployment-config change.
+  cannot miss it.
 
 ## Deployment
 
