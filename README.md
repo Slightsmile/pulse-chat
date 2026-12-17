@@ -98,7 +98,7 @@ private history on the shared mock server).
 | ---------------------- | ------------------------------------------ |
 | `npm run dev`          | Vite dev server                            |
 | `npm run build`        | `tsc -b` + production build to `dist/` (base `/`) |
-| `npm run build:pages`  | Production build for GitHub Pages (base `/pulse-chat/`, adds `404.html` + `.nojekyll`) |
+| `npm run build:pages`  | Optional static-subpath build (`--base=/pulse-chat/` + `404.html`/`.nojekyll`); no host publishes it |
 | `npm run preview`      | Serve the production build locally         |
 | `npm run typecheck`    | `tsc -b`                                   |
 | `npm run lint`         | ESLint, fails on any warning               |
@@ -268,14 +268,15 @@ npx vercel login
 npx vercel --prod
 ```
 
-### GitHub Pages (legacy mirror)
+### GitHub Pages (removed)
 
-An earlier build is still published from the orphan `gh-pages` branch at
-<https://mohi-uddin.dev/pulse-chat/>. It is generated output only (`npm run build:pages`, Vite
-`--base=/pulse-chat/`, `scripts/prepare-pages.mjs` adds `404.html` + `.nojekyll`) and is **not**
-updated by pushes to `main`. It is kept as a fallback link; Vercel is the canonical deployment.
-Because Pages has no SPA rewrites, deep links there return HTTP 404 with the app shell as the body —
-the app still boots and routes correctly in browsers.
+GitHub Pages has been **disabled** for this repository at the request of the maintainer: the Pages
+site was unpublished and the `gh-pages` branch was deleted, so
+`https://mohi-uddin.dev/pulse-chat/` no longer serves the app. Vercel is the only deployment.
+
+The `npm run build:pages` script and `scripts/prepare-pages.mjs` remain in the repo as an optional
+static-subpath build (Vite `--base=/pulse-chat/`, `404.html` + `.nojekyll`) if another
+project-site host is ever needed, but nothing publishes them anymore.
 
 ### Netlify
 
@@ -299,12 +300,11 @@ work without backend changes.
   indicator, 20% failures and per-message Retry) is the default so the failure recovery is visible;
   streaming is one checkbox away. A fallback after a stream fails before the first token consumes
   another request from the per-username chat counter.
-- **Deployment is Vercel**, with the GitHub Pages build kept as a legacy mirror. `vercel.json` and
-  `public/_redirects` mean Vercel and Netlify both work by importing the repo; the public API URL
-  lives in the committed `.env.production`. The `gh-pages` branch is generated build output, not
-  hand-edited source, and is no longer updated on every push.
-- **GitHub Pages deep links still return HTTP 404 with the app shell as the body** (the standard
-  `404.html` SPA technique) on the legacy mirror. On Vercel the same routes return 200.
+- **Deployment is Vercel only.** `vercel.json` and `public/_redirects` mean Vercel and Netlify
+  both work by importing the repo; the public API URL lives in the committed `.env.production`.
+  GitHub Pages was unpublished and its `gh-pages` branch deleted on 2026-12-17 so there is a
+  single canonical deployment (<https://pulsechat-arizona.vercel.app/>). The root
+  `mohi-uddin.dev` portfolio Pages site is a separate repository and is unaffected.
 - **Expired-session draft.** After the one-time 401 the user’s bubble disappears with the redirect
   (the server never stored it); the text is restored into the composer after re-login, but the
   user must press Send again. A richer version would keep the failed bubble in session state.
