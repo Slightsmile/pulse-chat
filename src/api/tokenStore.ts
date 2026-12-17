@@ -2,13 +2,7 @@ import type { StoredSession } from '../types/api.types';
 
 export const AUTH_STORAGE_KEY = 'pulse-chat.auth';
 
-function hasLocalStorage(): boolean {
-  try {
-    return typeof localStorage !== 'undefined';
-  } catch {
-    return false;
-  }
-}
+let memorySession: StoredSession | null | undefined;
 
 export function isStoredSession(value: unknown): value is StoredSession {
   if (typeof value !== 'object' || value === null) {
@@ -22,27 +16,27 @@ export function isStoredSession(value: unknown): value is StoredSession {
   );
 }
 
-/** Reads the persisted session; returns `null` when missing, corrupt or unavailable. */
+/** Hydrates once from storage, then reads the authoritative in-memory session. */
 export function readStoredSession(): StoredSession | null {
-  if (!hasLocalStorage()) {
-    return null;
-  }
-  try {
-    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
-    if (!raw) {
-      return null;
+  if (memorySession === undefined) {
+    memorySession = null;
+    try {
+      const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+      if (raw) {
+        const parsed: unknown = JSON.parse(raw);
+        if (isStoredSession(parsed)) {
+          memorySession = parsed;
+        }
+      }
+    } catch {
+      // Missing, blocked or corrupt storage leaves this page session logged out.
     }
-    const parsed: unknown = JSON.parse(raw);
-    return isStoredSession(parsed) ? parsed : null;
-  } catch {
-    return null;
   }
+  return memorySession;
 }
 
 export function writeStoredSession(session: StoredSession): void {
-  if (!hasLocalStorage()) {
-    return;
-  }
+  memorySession = session;
   try {
     localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
   } catch {
@@ -51,13 +45,11 @@ export function writeStoredSession(session: StoredSession): void {
 }
 
 export function clearStoredSession(): void {
-  if (!hasLocalStorage()) {
-    return;
-  }
+  memorySession = null;
   try {
     localStorage.removeItem(AUTH_STORAGE_KEY);
   } catch {
-    // Nothing else to do — the session is cleared in memory by the caller.
+    // A stale persisted token must not restore the session on this page.
   }
 }
 

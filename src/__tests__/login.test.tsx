@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import MockAdapter from 'axios-mock-adapter';
 import { MemoryRouter, type InitialEntry } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import { client, resetUnauthorizedGuardForTests } from '../api/client';
 import { AUTH_STORAGE_KEY, readStoredSession, writeStoredSession } from '../api/tokenStore';
@@ -64,6 +64,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   mock.restore();
+  vi.restoreAllMocks();
   localStorage.clear();
 });
 
@@ -90,6 +91,47 @@ describe('login flow', () => {
     expect(loginRequest?.data).toBe(
       JSON.stringify({ username: 'candidate-slighsmile', password: 'password123' }),
     );
+  });
+
+  it('logs in, authenticates requests and logs out when storage is blocked', async () => {
+    const user = userEvent.setup();
+    const staleSession = { token: 'stale-token', username: 'previous-user' };
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(staleSession));
+    const getter = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Storage blocked', 'SecurityError');
+    });
+    mock.onPost('/api/auth/login').reply(200, { token: 'memory-token' });
+    const view = renderAt('/login');
+
+    await user.type(screen.getByLabelText('Username'), 'candidate-slighsmile');
+    await user.type(screen.getByLabelText('Password'), 'password123');
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Welcome back, Slighsmile' }),
+    ).toBeInTheDocument();
+    expect(readStoredSession()).toEqual({
+      token: 'memory-token',
+      username: 'candidate-slighsmile',
+    });
+    expect(
+      mock.history.get.find((request) => request.url === '/api/dashboard')?.headers?.[
+        'Authorization'
+      ],
+    ).toBe('Bearer memory-token');
+
+    view.unmount();
+    renderAt('/dashboard');
+    await user.click(await screen.findByRole('button', { name: 'Log out' }));
+
+    expect(await screen.findByRole('heading', { name: homeFixture.title })).toBeInTheDocument();
+    expect(readStoredSession()).toBeNull();
+    getter.mockRestore();
+    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBe(JSON.stringify(staleSession));
+    expect(readStoredSession()).toBeNull();
+    expect(
+      within(screen.getByRole('main')).getByRole('link', { name: 'Log in' }),
+    ).toBeInTheDocument();
   });
 
   it('defaults to the dashboard when there is no intended destination', async () => {
