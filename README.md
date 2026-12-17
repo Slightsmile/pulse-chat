@@ -48,10 +48,40 @@ widget — built with **React 19 + TypeScript + Vite** and hand-written CSS (no 
   replies are also saved server-side.
 - **Composer UX** — Send is disabled while empty/whitespace or while a reply is loading;
   `Enter` sends, `Shift+Enter` inserts a newline; focus returns to the input after sending.
-- **Tests** — 46 Vitest + React Testing Library tests (see [Tests](#tests)).
+- **Tests** — 78 Vitest + React Testing Library tests across 8 suites (see [Tests](#tests)).
 - **Accessibility** — labels on all inputs, `role="log"` + `aria-live="polite"` message log,
   live-region typing indicator, `role="alert"` errors, skip link, visible focus rings,
   reduced-motion support.
+
+## Trying it (2 minutes)
+
+The fastest path is the deployed site — no install required:
+
+1. Open **<https://pulsechat-arizona.vercel.app/>**. The home page loads live content from
+   `GET /api/public/home`; the **Log in** button is the CTA.
+2. If you go to `/chat` or `/dashboard` while signed out you are redirected to `/login`.
+3. Log in with:
+   - **Username:** `candidate-slighsmile`
+   - **Password:** `password123`
+   (Any `candidate-<yourname>` suffix works and gives you a private history on the shared mock
+   server; the password is always `password123`.)
+4. After login you land on the page you originally asked for, or `/dashboard`.
+   - `/dashboard` — user, stats and recent activity from `GET /api/dashboard`.
+   - `/chat` — history from `GET /api/messages`; type and press **Enter** (Shift+Enter = newline).
+     The bot replies in 1–3 s with a typing indicator first.
+5. Things worth trying, because they exercise the error paths:
+   - **Send several messages.** About 20% of chat requests return a 500 — the bubble shows an
+     inline error with **Retry**; retrying does not duplicate your message.
+   - **Send a 5th message.** The server returns a one-time 401: the session is cleared, you are
+     sent to `/login` with a "Session expired" notice, and the unsent text is restored as a draft
+     after you log back in.
+   - **Tick "Stream replies"** in the chat header to see the word-by-word SSE bonus over
+     `POST /api/chat/stream`.
+   - **Refresh the page** — the session and conversation persist.
+   - **Resize to a phone width** (375 px) — layout stays usable, no horizontal scrolling.
+6. **Log out** from the navbar; it returns to the public home page and clears the stored session.
+
+To run it locally instead, follow [Getting started](#getting-started) and use the same credentials.
 
 ## Tech stack
 
