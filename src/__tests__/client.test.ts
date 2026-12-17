@@ -95,6 +95,7 @@ beforeEach(() => {
 afterEach(() => {
   mock.restore();
   setUnauthorizedHandler(null);
+  vi.restoreAllMocks();
   localStorage.clear();
 });
 
@@ -107,6 +108,22 @@ describe('request interceptor', () => {
 
     expect(authHeaderOf(mock.history.get[0])).toBe(`Bearer ${session.token}`);
     expect(dashboard.user.username).toBe('candidate-slighsmile');
+  });
+
+  it('attaches the current token when storage reads and writes fail', async () => {
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ ...session, token: 'stale-token' }));
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('Storage blocked', 'SecurityError');
+    });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage full', 'QuotaExceededError');
+    });
+    writeStoredSession(session);
+    mock.onGet('/api/dashboard').reply(200, dashboardFixture);
+
+    await fetchDashboard();
+
+    expect(authHeaderOf(mock.history.get[0])).toBe(`Bearer ${session.token}`);
   });
 
   it('attaches the Bearer token to chat requests', async () => {
@@ -191,6 +208,43 @@ describe('response interceptor — 401 handling', () => {
     expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
     expect(readStoredSession()).toBeNull();
   });
+
+  it.each(['blocked storage', 'failed removal'])(
+    'clears memory and deduplicates 401s with %s',
+    async (failure) => {
+      writeStoredSession(session);
+      if (failure === 'blocked storage') {
+        vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+          throw new DOMException('Storage blocked', 'SecurityError');
+        });
+      } else {
+        vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+          throw new DOMException('Storage blocked', 'SecurityError');
+        });
+      }
+      mock.onGet('/api/dashboard').reply(401, expiredTokenBody);
+      mock.onGet('/api/messages').reply(401, expiredTokenBody);
+
+      const results = await Promise.allSettled([fetchDashboard(), fetchMessages()]);
+
+      expect(results.every((result) => result.status === 'rejected')).toBe(true);
+      expect(
+        mock.history.get.every((request) => authHeaderOf(request) === `Bearer ${session.token}`),
+      ).toBe(true);
+      expect(unauthorizedHandler).toHaveBeenCalledExactlyOnceWith({ hadToken: true });
+      expect(readStoredSession()).toBeNull();
+
+      await fetchDashboard().catch(() => undefined);
+      expect(authHeaderOf(mock.history.get[2])).toBeUndefined();
+      expect(unauthorizedHandler).toHaveBeenCalledTimes(1);
+
+      writeStoredSession({ ...session, token: 'second-token' });
+      await fetchDashboard().catch(() => undefined);
+      expect(authHeaderOf(mock.history.get[3])).toBe('Bearer second-token');
+      expect(unauthorizedHandler).toHaveBeenCalledTimes(2);
+      expect(readStoredSession()).toBeNull();
+    },
+  );
 
   it('does not fire the global handler for a failed login (wrong password is a form error)', async () => {
     const invalidCredentials: ApiErrorBody = {

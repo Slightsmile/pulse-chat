@@ -29,9 +29,7 @@ export interface StreamMessageResult {
   id: string;
 }
 
-function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'AbortError';
-}
+const STREAM_TIMEOUT_MS = 30_000;
 
 /**
  * POST /api/chat/stream — reads the SSE reply with `fetch` + `ReadableStream` because
@@ -46,8 +44,21 @@ export async function streamMessage(
   signal?: AbortSignal,
 ): Promise<StreamMessageResult> {
   const token = getStoredToken();
+  const controller = new AbortController();
+  const cancel = (): void => controller.abort();
+  signal?.addEventListener('abort', cancel, { once: true });
+  if (signal?.aborted) {
+    cancel();
+  }
+  let timedOut = false;
+  // Abort only this transport so a timeout can still use the non-streaming fallback.
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, STREAM_TIMEOUT_MS);
+  let response: Response | undefined;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
 
-  let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}/api/chat/stream`, {
       method: 'POST',
@@ -57,80 +68,72 @@ export async function streamMessage(
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify(payload),
-      signal,
+      signal: controller.signal,
     });
-  } catch (error: unknown) {
-    if (isAbortError(error) || signal?.aborted) {
+
+    if (!response.ok) {
+      if (response.status === 401) {
+        triggerUnauthorizedHandling();
+      }
+      const errorBody: unknown = await response.json().catch(() => null);
+      controller.signal.throwIfAborted();
+      throw isApiErrorBody(errorBody)
+        ? new ApiError({
+            status: errorBody.status,
+            error: errorBody.error,
+            message: errorBody.message,
+            timestamp: errorBody.timestamp,
+          })
+        : new ApiError({
+            status: response.status,
+            error: response.statusText || 'Request Failed',
+            message: `Request failed with status ${response.status}.`,
+          });
+    }
+
+    if (!response.body) {
       throw new ApiError({
-        status: null,
-        error: 'Canceled',
-        message: 'The request was canceled.',
-        isCanceled: true,
+        status: response.status,
+        error: 'Stream Unavailable',
+        message: 'The server did not return a readable stream. Please retry.',
       });
     }
-    throw new ApiError({
-      status: null,
-      error: 'Network Error',
-      message: 'Unable to reach the server. Check your connection and try again.',
-      isNetworkError: true,
+
+    reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const result: StreamMessageResult = { id: '' };
+    const parser = createSseParser((event) => {
+      if (event.type === 'token') {
+        handlers.onToken(event.token);
+      } else {
+        result.id = event.id;
+      }
     });
-  }
 
-  if (!response.ok) {
-    const errorBody: unknown = await response.json().catch(() => null);
-    const apiError = isApiErrorBody(errorBody)
-      ? new ApiError({
-          status: errorBody.status,
-          error: errorBody.error,
-          message: errorBody.message,
-          timestamp: errorBody.timestamp,
-        })
-      : new ApiError({
-          status: response.status,
-          error: response.statusText || 'Request Failed',
-          message: `Request failed with status ${response.status}.`,
-        });
-
-    if (response.status === 401) {
-      triggerUnauthorizedHandling();
-    }
-    throw apiError;
-  }
-
-  if (!response.body) {
-    throw new ApiError({
-      status: response.status,
-      error: 'Stream Unavailable',
-      message: 'The server did not return a readable stream. Please retry.',
-    });
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  const result: StreamMessageResult = { id: '' };
-  const parser = createSseParser((event) => {
-    if (event.type === 'token') {
-      handlers.onToken(event.token);
-    } else {
-      result.id = event.id;
-    }
-  });
-
-  try {
     for (;;) {
       const chunk = await reader.read();
       if (chunk.done) {
+        parser.feed(decoder.decode());
+        parser.flush();
         break;
       }
       parser.feed(decoder.decode(chunk.value, { stream: true }));
+      if (result.id !== '') {
+        break;
+      }
     }
-    parser.feed(decoder.decode());
-    parser.flush();
+
+    if (result.id === '') {
+      throw new ApiError({
+        status: null,
+        error: 'Incomplete Stream',
+        message: 'The reply stream ended before it finished. Please retry.',
+      });
+    }
+
+    return result;
   } catch (error: unknown) {
-    if (error instanceof ApiError) {
-      throw error;
-    }
-    if (isAbortError(error) || signal?.aborted) {
+    if (signal?.aborted) {
       throw new ApiError({
         status: null,
         error: 'Canceled',
@@ -138,22 +141,30 @@ export async function streamMessage(
         isCanceled: true,
       });
     }
+    if (timedOut) {
+      throw new ApiError({
+        status: null,
+        error: 'Stream Timeout',
+        message: 'The reply took too long. Please retry.',
+      });
+    }
+    if (error instanceof ApiError) {
+      throw error;
+    }
     throw new ApiError({
       status: null,
-      error: 'Stream Interrupted',
-      message: 'The connection was interrupted while receiving the reply. Please retry.',
+      error: response ? 'Stream Interrupted' : 'Network Error',
+      message: response
+        ? 'The connection was interrupted while receiving the reply. Please retry.'
+        : 'Unable to reach the server. Check your connection and try again.',
+      isNetworkError: !response,
     });
   } finally {
-    reader.releaseLock();
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', cancel);
+    if (reader) {
+      void reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
   }
-
-  if (result.id === '') {
-    throw new ApiError({
-      status: null,
-      error: 'Incomplete Stream',
-      message: 'The reply stream ended before it finished. Please retry.',
-    });
-  }
-
-  return result;
 }

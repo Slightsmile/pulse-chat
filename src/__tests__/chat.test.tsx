@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import MockAdapter from 'axios-mock-adapter';
 import { MemoryRouter } from 'react-router-dom';
@@ -80,6 +80,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   mock.restore();
   localStorage.clear();
@@ -258,6 +259,118 @@ describe('streaming replies (bonus)', () => {
 
     expect(await screen.findByText('Fallback reply')).toBeInTheDocument();
     expect(mock.history.post.filter((request) => request.url === '/api/chat')).toHaveLength(1);
+  });
+
+  it('falls back after a stream timeout before any token and re-enables the composer', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
+              once: true,
+            });
+          }),
+      ),
+    );
+    mock.onPost('/api/chat').reply(200, { reply: 'Recovered after timeout' });
+    renderChat();
+    await user.click(await screen.findByLabelText('Stream replies'));
+    const input = await screen.findByLabelText('Message');
+    await user.type(input, 'Slow stream');
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    vi.useRealTimers();
+
+    expect(await screen.findByText('Recovered after timeout')).toBeInTheDocument();
+    expect(input).toBeEnabled();
+    expect(screen.getAllByText('Slow stream')).toHaveLength(1);
+    expect(mock.history.post.filter((request) => request.url === '/api/chat')).toHaveLength(1);
+  });
+
+  it('removes a stalled partial reply and allows retry without duplicating the user bubble', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce((_url: string, init: RequestInit) =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(
+                  new TextEncoder().encode('event:token\ndata:{"token":"Unfinished reply"}\n\n'),
+                );
+                init.signal?.addEventListener(
+                  'abort',
+                  () => controller.error(init.signal?.reason),
+                  {
+                    once: true,
+                  },
+                );
+              },
+            }),
+          ),
+        ),
+      )
+      .mockResolvedValueOnce(
+        sseResponse(
+          'event:token\ndata:{"token":"Retry succeeded"}\n\nevent:done\ndata:{"id":"retry-1"}\n\n',
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    renderChat();
+    await user.click(await screen.findByLabelText('Stream replies'));
+    const input = await screen.findByLabelText('Message');
+    await user.type(input, 'Partial stream');
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText('Unfinished reply')).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    vi.useRealTimers();
+
+    expect(screen.queryByText('Unfinished reply')).not.toBeInTheDocument();
+    expect(screen.getByText('The reply took too long. Please retry.')).toBeInTheDocument();
+    expect(input).toBeEnabled();
+    expect(mock.history.post).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Retry succeeded')).toBeInTheDocument();
+    expect(screen.getAllByText('Partial stream')).toHaveLength(1);
+    expect(input).toBeEnabled();
+  });
+
+  it('does not fall back when navigation cancels the stream', async () => {
+    const user = userEvent.setup();
+    let transportSignal: AbortSignal | null | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init: RequestInit) => {
+        transportSignal = init.signal;
+        return new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+        });
+      }),
+    );
+    const view = renderChat();
+    await user.click(await screen.findByLabelText('Stream replies'));
+    await user.type(await screen.findByLabelText('Message'), 'Canceled stream');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    view.unmount();
+    await act(async () => undefined);
+
+    expect(transportSignal?.aborted).toBe(true);
+    expect(mock.history.post).toHaveLength(0);
   });
 
   it('triggers the same global 401 handling when the stream endpoint returns 401', async () => {

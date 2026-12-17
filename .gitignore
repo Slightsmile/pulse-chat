@@ -22,6 +22,7 @@ coverage
 # Local-only working notes (not part of the submission)
 PLAN_REVIEW.md
 notes/
+.zcode/
 
 # Editor directories and files
 .vscode/*

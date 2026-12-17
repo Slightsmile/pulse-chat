@@ -163,7 +163,9 @@ typing indicator.
 - Streaming mode (`Stream replies` checked) calls `POST /api/chat/stream`, appending tokens to a
   bot bubble as they arrive. If the stream fails before any token it falls back once to
   `POST /api/chat`; after a partial reply it fails as a message error instead (no silent
-  duplication).
+  duplication). Streaming has a 30-second overall deadline, including connection and body reads;
+  a timeout uses the same fallback or per-message Retry flow. A `done` event completes the reply
+  without waiting for the server to close the connection.
 - The one-time 5th-request 401 is not persisted server-side, so the unsent text is saved to
   `sessionStorage`; after re-login the chat remounts with that text prefilled in the composer.
 
@@ -185,16 +187,18 @@ typing indicator.
 npm test
 ```
 
-46 tests in 6 suites:
+78 tests in 8 suites:
 
 | Suite | Coverage |
 | --- | --- |
-| `client.test.ts` (9) | Bearer header on protected requests; no auth header on public/login; error-envelope normalization, non-JSON fallback and network errors; 401 clears session and fires the handler once for concurrent requests; login 401 does not fire it; a new session can expire again |
+| `client.test.ts` (12) | Protected Bearer headers, including memory-only sessions; no auth header on public/login; error normalization; concurrent 401 deduplication and clearing when storage fails; later sessions can expire again |
+| `tokenStore.test.ts` (16) | One-time hydration, reload persistence, corrupt data, blocked storage/getter, full storage, and stale-token prevention after failed writes/removals |
 | `routing.test.tsx` (7) | `/dashboard` and `/chat` redirect unauthenticated visitors to login; authenticated access; logged-in users bounced from `/login`; expired notice; 404 page |
 | `pages.test.tsx` (6) | Home renders features/stats/announcements/CTA; error + Retry recovery; empty states; StrictMode cancellation is not shown as an error; dashboard renders user/stats/activity; dashboard error + Retry |
-| `chat.test.tsx` (12) | History hydration, empty state, history error + Retry; optimistic bubble + typing indicator + reply; 500 → inline error + Retry without duplicate bubble; empty/whitespace disabled; Enter sends, Shift+Enter newline; SSE streaming via fetch with Bearer header; fallback to `/api/chat` on pre-token stream failure; stream 401 triggers global redirect; 401 on chat preserves draft and prefills it after re-login |
+| `chat.test.tsx` (15) | History, optimistic send and typing, retry without duplicate bubbles, keyboard input, streaming and fallback, timeout recovery before/after tokens, navigation cancellation, 401 redirect and restored drafts |
+| `chat.service.test.ts` (9) | Deadline during headers/body/error-body reads, partial tokens, completion without EOF, caller cancellation, cleanup, network errors, and memory-only Bearer header |
 | `sseParser.test.ts` (6) | No-space and spaced SSE formats, events split across chunks, CRLF, comments/unknown/malformed events ignored, trailing event flush |
-| `login.test.tsx` (6) | Login stores token and returns to intended route (default `/dashboard`); inline error on invalid credentials; client-side validation without API calls; logout clears session and returns home |
+| `login.test.tsx` (7) | Login and return route, invalid credentials/input, persisted sessions, blocked-storage authenticated navigation and logout |
 
 ### Manual QA performed
 
@@ -209,8 +213,26 @@ Against the live Railway backend in a real browser (Chrome, Vite dev server):
 - Checked layouts at 375 px and desktop widths; found and fixed auto-scroll drift after viewport
   resize (now instant scroll + `ResizeObserver` re-pin).
 - The 5th-request 401 and 20% 500 responses were reproduced directly against the live API during
-  contract verification (curl/HTTP probes) and are covered by automated tests; the browser 401
-  redirect, notice and draft restore were exercised through the component/integration tests.
+  contract verification (curl/HTTP probes) and are covered by automated tests.
+- **Updated build acceptance run (local Vite + live Railway API, 2026-12-17, `candidate-qa261217a`):**
+  signed-out `/dashboard` redirected to login and returned there after login; malformed usernames
+  were rejected locally, wrong credentials showed an inline error, dashboard survived refresh;
+  chat history hydrated, Enter sent, Shift+Enter added a newline, whitespace did not send; a
+  locally injected network failure showed the error and Retry, and the retry recovered against
+  the real API without duplicating the bubble. A real simulated 500 was retried, the real
+  fifth-request 401 cleared the session, showed the expiry notice, and after re-login restored
+  the draft in the composer; sending it succeeded. Real streaming (`/api/chat/stream` 200, no
+  fallback) completed, history survived refresh, and 375 px layout had no horizontal overflow
+  with Send reachable by keyboard.
+- **Controlled fault checks (local browser, real login session, injected conditions only):**
+  `localStorage` read/write/remove throwing still allowed login → dashboard → messages through
+  the in-memory token; logout cleared the app session with a stale token still present, and it
+  did not return after login. A stalled stream (headers never resolving) timed out at 30 s,
+  fell back to real `POST /api/chat`, rendered its reply and re-enabled the composer. A stream
+  that emitted one token then stalled removed the partial reply at the timeout, showed
+  “The reply took too long. Please retry.” with **Retry**, and kept the user bubble usable.
+  These fault checks complement the mocked regression tests; they do not claim a real backend
+  stall occurred.
 - **Live GitHub Pages build** (`https://mohi-uddin.dev/pulse-chat/`): home content loaded from the
   API; login → dashboard; hard refresh on the deep link `/pulse-chat/chat` booted the app with the
   session restored and history hydrated; a real send hit the simulated 500 and showed the failed
@@ -271,8 +293,11 @@ After deploying, add the live URL to the top of this README.
 
 - **Token in `localStorage`.** The mock API returns a bearer token to JavaScript, so an httpOnly
   cookie is not an option without a backend-for-frontend. `localStorage` is simple and survives
-  refreshes, but is readable by any XSS on the origin. A production app would prefer httpOnly
-  cookies + CSRF protection or short-lived tokens with refresh rotation.
+  refreshes, but is readable by any XSS on the origin. A shared in-memory session keeps protected
+  requests working if storage is blocked or full, and prevents stale storage from restoring a
+  cleared session during the current page lifetime. If persistence fails, refresh may require
+  another login; blocked removal cannot guarantee logout survives a reload. A production app
+  would prefer httpOnly cookies + CSRF protection or short-lived tokens with refresh rotation.
 - **Streaming is opt-in, not the default.** The brief’s core path (`POST /api/chat` with typing
   indicator, 20% failures and per-message Retry) is the default so the failure recovery is visible;
   streaming is one checkbox away. A fallback after a stream fails before the first token consumes
