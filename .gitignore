@@ -14,10 +14,11 @@ coverage
 *.local
 *.tsbuildinfo
 
-# Environment files (keep the example)
+# Environment files (keep the example and the public production config)
 .env
 .env.*
 !.env.example
+!.env.production
 
 # Local-only working notes (not part of the submission)
 PLAN_REVIEW.md

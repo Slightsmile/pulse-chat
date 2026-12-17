@@ -4,9 +4,9 @@ A small, fully typed chat frontend for the **Chatbot App with API Integration** 
 public home page, a login screen, a protected dashboard and a protected chat page with a chat
 widget — built with **React 19 + TypeScript + Vite** and hand-written CSS (no UI library).
 
-> **Live demo:** <https://mohi-uddin.dev/pulse-chat/> (GitHub Pages from the `gh-pages` branch;
-> <https://slightsmile.github.io/pulse-chat/> redirects there).
-> Log in with `candidate-slighsmile` / `password123`.
+> **Live demo:** <https://pulsechat-arizona.vercel.app/>
+> (Vercel, redeployed automatically on every push to `main`). Log in with `candidate-slighsmile` /
+> `password123`.
 >
 > **Repository:** <https://github.com/Slightsmile/pulse-chat>
 
@@ -84,7 +84,10 @@ npm run dev                       # http://localhost:5173
 VITE_API_BASE_URL=https://mock-api-production-3d66e068.up.railway.app
 ```
 
-The app fails fast with a clear message if `VITE_API_BASE_URL` is missing.
+The app fails fast with a clear message if `VITE_API_BASE_URL` is missing. `.env.production` is
+committed with the same public API URL, so `npm run build` (and therefore every Vercel/Netlify
+deploy) works without any dashboard configuration — override it with a host environment variable
+if the API ever moves.
 
 Log in with `candidate-slighsmile` / `password123` (or any `candidate-<yourname>` suffix to get a
 private history on the shared mock server).
@@ -233,61 +236,53 @@ Against the live Railway backend in a real browser (Chrome, Vite dev server):
   “The reply took too long. Please retry.” with **Retry**, and kept the user bubble usable.
   These fault checks complement the mocked regression tests; they do not claim a real backend
   stall occurred.
-- **Live GitHub Pages build** (`https://mohi-uddin.dev/pulse-chat/`): home content loaded from the
-  API; login → dashboard; hard refresh on the deep link `/pulse-chat/chat` booted the app with the
-  session restored and history hydrated; a real send hit the simulated 500 and showed the failed
-  bubble with **Retry**, and clicking Retry recovered with the bot reply on the same bubble. The
-  production 401 redirect path is covered by the automated suite (the per-username counter's
-  one-time 401 had already been consumed during Phase 0 probing).
+- **Live Vercel build** (`https://pulsechat-arizona.vercel.app/`): `/`, `/login`, `/chat` and
+  `/dashboard` all return **200** and serve the app shell (verified with `curl` and in a browser).
+  A first deployment went out without `VITE_API_BASE_URL`, which made the bundle throw at import
+  and render a blank page; the URL now lives in the committed `.env.production` so a repo build
+  cannot miss it. The full interactive flows — login, dashboard, chat, retry and the 401 redirect —
+  were exercised against the real API on the identical local build and via the automated suite;
+  re-run them on the Vercel URL after any deployment-config change.
 
 ## Deployment
 
-### Live deployment (GitHub Pages)
+### Live deployment (Vercel)
 
-The live site is built with `npm run build:pages` (Vite `--base=/pulse-chat/`, so the GitHub Pages
-project URL and the account's custom domain serve assets from `/pulse-chat/assets/...`) and
-published from the generated `gh-pages` branch. Because Pages has no SPA rewrites,
-`scripts/prepare-pages.mjs` copies `dist/index.html` to `dist/404.html` — GitHub Pages serves it
-for deep links such as `/pulse-chat/dashboard` or `/pulse-chat/chat`, the SPA boots and
-`BrowserRouter` (with `basename` taken from `import.meta.env.BASE_URL`) renders the right route.
-`dist/.nojekyll` stops Jekyll from processing the build.
+The live site is <https://pulsechat-arizona.vercel.app/>, served by Vercel from the GitHub
+repository. Pushes to `main` deploy automatically (Vercel's Git integration), so the public site
+always matches `HEAD` of `main` with no manual publish step.
 
-To redeploy after changes:
+- Build command `npm run build`, output directory `dist`; `VITE_API_BASE_URL` comes from the
+  committed `.env.production` (Vite inlines it at build time), so no Vercel project env var is
+  required — set one only to override the default.
+- `vercel.json` rewrites every path to `/index.html`, so `/chat` and `/dashboard` return **200**
+  with the app shell on direct navigation and refresh — no `404.html` workaround required.
+- `BrowserRouter` takes its `basename` from `import.meta.env.BASE_URL`, which is `/` on Vercel.
 
-```bash
-npm run build:pages
-# publish the contents of dist/ to the gh-pages branch (git subtree, gh-pages package, or a
-# fresh orphan commit pushed with: git push --force origin gh-pages)
-```
-
-### Vercel / Netlify
-
-Config files are committed so client-side routes survive direct navigation and refresh:
-
-- `vercel.json` — rewrites all paths to `/index.html`.
-- `public/_redirects` — Netlify SPA fallback (`/* /index.html 200`).
-
-**Vercel**
+Manual deploy (only needed to reproduce the setup on a new project):
 
 ```bash
-npm i -g vercel
-vercel login
-vercel --prod
+npx vercel login
+npx vercel --prod
 ```
 
-Set `VITE_API_BASE_URL=https://mock-api-production-3d66e068.up.railway.app` in Project Settings →
-Environment Variables (or via `vercel env add`), then redeploy. Vite inlines env vars at build
-time, so the variable must exist **before** building.
+### GitHub Pages (legacy mirror)
 
-**Netlify**
+An earlier build is still published from the orphan `gh-pages` branch at
+<https://mohi-uddin.dev/pulse-chat/>. It is generated output only (`npm run build:pages`, Vite
+`--base=/pulse-chat/`, `scripts/prepare-pages.mjs` adds `404.html` + `.nojekyll`) and is **not**
+updated by pushes to `main`. It is kept as a fallback link; Vercel is the canonical deployment.
+Because Pages has no SPA rewrites, deep links there return HTTP 404 with the app shell as the body —
+the app still boots and routes correctly in browsers.
 
-Build command `npm run build`, publish directory `dist`, environment variable
-`VITE_API_BASE_URL` as above. `public/_redirects` is copied into `dist/` automatically.
+### Netlify
 
-Backend CORS allows any origin and permits `Authorization` / `Content-Type` headers, so either
-host works without backend changes.
+`public/_redirects` (`/* /index.html 200`) is committed and copied into `dist/` by Vite. Build
+command `npm run build`, publish directory `dist`, environment variable `VITE_API_BASE_URL` as
+above.
 
-After deploying, add the live URL to the top of this README.
+Backend CORS allows any origin and permits `Authorization` / `Content-Type` headers, so all hosts
+work without backend changes.
 
 ## Trade-offs and known limitations
 
@@ -302,14 +297,12 @@ After deploying, add the live URL to the top of this README.
   indicator, 20% failures and per-message Retry) is the default so the failure recovery is visible;
   streaming is one checkbox away. A fallback after a stream fails before the first token consumes
   another request from the per-username chat counter.
-- **Deployment is GitHub Pages** (one of the brief's listed free hosts) rather than Vercel/Netlify,
-  because only GitHub credentials were available in the build environment. `vercel.json` and
-  `public/_redirects` are included so either host works by importing the repo and setting
-  `VITE_API_BASE_URL`. The `gh-pages` branch is generated build output, not hand-edited source.
-- **GitHub Pages deep links return HTTP 404 with the app shell as the body** (the standard
-  `404.html` SPA technique). Browsers render the app and routing works; tooling that treats the
-  status code as failure (some crawlers, `curl -f`) will report 404 on `/pulse-chat/chat` even
-  though the page loads.
+- **Deployment is Vercel**, with the GitHub Pages build kept as a legacy mirror. `vercel.json` and
+  `public/_redirects` mean Vercel and Netlify both work by importing the repo; the public API URL
+  lives in the committed `.env.production`. The `gh-pages` branch is generated build output, not
+  hand-edited source, and is no longer updated on every push.
+- **GitHub Pages deep links still return HTTP 404 with the app shell as the body** (the standard
+  `404.html` SPA technique) on the legacy mirror. On Vercel the same routes return 200.
 - **Expired-session draft.** After the one-time 401 the user’s bubble disappears with the redirect
   (the server never stored it); the text is restored into the composer after re-login, but the
   user must press Send again. A richer version would keep the failed bubble in session state.
@@ -324,12 +317,10 @@ After deploying, add the live URL to the top of this README.
   and manual QA messages.
 - **`npm run lint` includes tests and config files**; `noUncheckedIndexedAccess` makes CSS-module
   lookups `string | undefined`, handled via `cx()` / `?? ''` helpers.
-- **Not deployed via Vercel/Netlify.** Hosting is on GitHub Pages (see above); no Vercel/Netlify
-  credentials were present in the build environment.
 - **Submission form.** The brief mentions submitting via a “designated Google Form” whose URL was
   not included with the task files; the repo link
   (<https://github.com/Slightsmile/pulse-chat>) and live link
-  (<https://mohi-uddin.dev/pulse-chat/>) still need to be submitted there.
+  (<https://pulsechat-arizona.vercel.app/>) still need to be submitted there.
 
 ## Planning notes
 
